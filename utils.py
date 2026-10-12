@@ -1,0 +1,136 @@
+"""Carga del modelo, definición de las variables del formulario y predicción."""
+
+from pathlib import Path
+
+import joblib
+import pandas as pd
+import streamlit as st
+
+CARPETA = Path(__file__).resolve().parent
+RUTA_MODELO = CARPETA / "credit_score_logistic_pipeline.pkl"
+RUTA_DATOS = CARPETA / "Credit_score_cleaned_data.csv"
+RUTA_EJEMPLOS = CARPETA / "ejemplo_registros.csv"  # respaldo si no está el dataset completo
+
+CLASES = ["Good", "Standard", "Poor"]  # orden de mejor a peor, para mostrar
+COLORES = {"Good": "#2f9e44", "Standard": "#e8a317", "Poor": "#e03131"}
+ETIQUETAS_CLASE = {"Good": "Bueno", "Standard": "Estándar", "Poor": "Pobre"}
+
+# Variables numéricas: (etiqueta, mínimo, máximo, valor por defecto = mediana del CSV, es_entero)
+NUMERICAS = {
+    "Age": ("Edad (años)", 14, 56, 33, True),
+    "Annual_Income": ("Ingreso anual", 7000.0, 180000.0, 37000.0, False),
+    "Monthly_Inhand_Salary": ("Salario mensual neto", 300.0, 15300.0, 3096.38, False),
+    "Num_Bank_Accounts": ("Nº de cuentas bancarias", 0, 11, 5, True),
+    "Num_Credit_Card": ("Nº de tarjetas de crédito", 0, 11, 5, True),
+    "Interest_Rate": ("Tasa de interés (%)", 1.0, 34.0, 13.0, False),
+    "Num_of_Loan": ("Nº de préstamos", 0, 9, 3, True),
+    "Delay_from_due_date": ("Días de retraso promedio", -5, 67, 18, True),
+    "Num_of_Delayed_Payment": ("Nº de pagos atrasados", 0, 28, 14, True),
+    "Changed_Credit_Limit": ("Cambio del límite de crédito (%)", -6.49, 36.97, 9.4, False),
+    "Num_Credit_Inquiries": ("Nº de consultas de crédito", 0, 17, 5, True),
+    "Outstanding_Debt": ("Deuda pendiente", 0.0, 5000.0, 1166.16, False),
+    "Credit_Utilization_Ratio": ("Uso del crédito (%)", 20.0, 50.1, 32.31, False),
+    "Credit_History_Age": ("Antigüedad del historial (meses)", 1, 404, 219, True),
+    "Total_EMI_per_month": ("Cuota mensual total (EMI)", -1.0, 360.0, 61.54, False),
+    "Amount_invested_monthly": ("Inversión mensual", 0.0, 1980.0, 129.36, False),
+    "Monthly_Balance": ("Saldo mensual", 0.0, 1605.0, 337.27, False),
+}
+
+TIPOS_PRESTAMO = [
+    "No Loan", "Auto Loan", "Credit-Builder Loan", "Debt Consolidation Loan",
+    "Home Equity Loan", "Mortgage Loan", "Not Specified", "Payday Loan",
+    "Personal Loan", "Student Loan",
+]
+
+# Variables categóricas: (etiqueta, opciones). La primera opción es el valor por defecto.
+CATEGORICAS = {
+    "Occupation": ("Ocupación", [
+        "Accountant", "Architect", "Developer", "Doctor", "Engineer", "Entrepreneur",
+        "Journalist", "Lawyer", "Manager", "Mechanic", "Media_Manager", "Musician",
+        "Scientist", "Teacher", "Writer",
+    ]),
+    "Credit_Mix": ("Mezcla de crédito", ["Standard", "Good", "Bad"]),
+    "Payment_of_Min_Amount": ("¿Paga solo el mínimo?", ["Yes", "No"]),
+    "Payment_Behaviour": ("Comportamiento de pago", [
+        "Low_spent_Small_value_payments", "Low_spent_Medium_value_payments",
+        "Low_spent_Large_value_payments", "High_spent_Small_value_payments",
+        "High_spent_Medium_value_payments", "High_spent_Large_value_payments",
+    ]),
+}
+# Last_Loan_1 es el préstamo más reciente y Last_Loan_9 el más antiguo.
+for _i in range(1, 10):
+    CATEGORICAS[f"Last_Loan_{_i}"] = (f"Préstamo {_i}", TIPOS_PRESTAMO)
+
+
+@st.cache_resource
+def cargar_modelo():
+    """Carga el pipeline entrenado una sola vez por sesión del servidor."""
+    return joblib.load(RUTA_MODELO)
+
+
+@st.cache_data
+def cargar_datos():
+    """Lee el dataset una sola vez (se usa para los ejemplos).
+
+    Si no está el CSV completo usa `ejemplo_registros.csv`; si tampoco existe devuelve None.
+    """
+    for ruta in (RUTA_DATOS, RUTA_EJEMPLOS):
+        if ruta.exists():
+            return pd.read_csv(ruta)
+    return None
+
+
+def valores_por_defecto():
+    """Diccionario con un valor inicial para cada variable del formulario."""
+    valores = {col: d[3] for col, d in NUMERICAS.items()}
+    valores.update({col: d[1][0] for col, d in CATEGORICAS.items()})
+    return valores
+
+
+def validar(df):
+    """Revisa un DataFrame de entrada.
+
+    Devuelve (errores, avisos). Los errores impiden predecir (columnas faltantes o
+    texto en columnas numéricas); los avisos indican valores fuera del rango visto en
+    el entrenamiento o categorías desconocidas (el modelo predice igual, pero con menos
+    fiabilidad).
+    """
+    errores, avisos = [], []
+    faltantes = [c for c in [*NUMERICAS, *CATEGORICAS] if c not in df.columns]
+    if faltantes:
+        return [f"Faltan columnas: {', '.join(faltantes)}"], []
+
+    for col, (etiqueta, minimo, maximo, _, _) in NUMERICAS.items():
+        valores = pd.to_numeric(df[col], errors="coerce")
+        malos = valores.isna().sum()
+        if malos:
+            errores.append(f"`{col}` tiene {malos} valor(es) vacío(s) o no numérico(s).")
+            continue
+        fuera = ((valores < minimo) | (valores > maximo)).sum()
+        if fuera:
+            avisos.append(f"`{col}`: {fuera} fila(s) fuera del rango [{minimo}, {maximo}].")
+
+    for col, (_, opciones) in CATEGORICAS.items():
+        desconocidos = sorted(set(df[col].astype(str)) - set(opciones))
+        if desconocidos:
+            avisos.append(f"`{col}`: valores desconocidos {desconocidos} (se ignoran).")
+    return errores, avisos
+
+
+def predecir(modelo, entradas):
+    """Predice para uno o varios registros.
+
+    `entradas` es un dict (un registro) o un DataFrame. Devuelve un DataFrame con la
+    clase predicha y la probabilidad de cada clase.
+    """
+    df = pd.DataFrame([entradas]) if isinstance(entradas, dict) else entradas
+    faltantes = [c for c in modelo.feature_names_in_ if c not in df.columns]
+    if faltantes:
+        raise ValueError(f"Faltan columnas: {', '.join(faltantes)}")
+    X = df[list(modelo.feature_names_in_)]
+
+    probs = pd.DataFrame(modelo.predict_proba(X), columns=modelo.classes_, index=df.index)
+    resultado = probs[CLASES].copy()
+    resultado.insert(0, "Prediccion", modelo.predict(X))
+    resultado.insert(1, "Confianza", probs.max(axis=1))
+    return resultado
