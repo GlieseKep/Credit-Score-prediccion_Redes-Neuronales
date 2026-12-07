@@ -12,18 +12,25 @@ import utils
 
 st.set_page_config(page_title="Predicción de Credit Score", page_icon="💳", layout="wide")
 
-# Secciones del formulario: (título, columnas)
+# Secciones del formulario: (título, filas). Cada fila es una lista de (variable, ancho) sobre
+# una cuadrícula de 4 columnas: los campos cortos ocupan 1 y los de texto largo, 2.
+# None = espacio vacío.
 SECCIONES = [
-    ("👤 Datos personales", ["Age", "Occupation"]),
-    ("💰 Ingresos", ["Annual_Income", "Monthly_Inhand_Salary", "Monthly_Balance",
-                    "Amount_invested_monthly"]),
-    ("🏦 Cuentas y créditos", ["Num_Bank_Accounts", "Num_Credit_Card", "Interest_Rate",
-                              "Num_of_Loan", "Num_Credit_Inquiries", "Credit_Mix",
-                              "Credit_History_Age"]),
-    ("🧾 Comportamiento de pago", ["Delay_from_due_date", "Num_of_Delayed_Payment",
-                                  "Changed_Credit_Limit", "Outstanding_Debt",
-                                  "Credit_Utilization_Ratio", "Total_EMI_per_month",
-                                  "Payment_of_Min_Amount", "Payment_Behaviour"]),
+    ("👤 Perfil e ingresos", [
+        [("Age", 1), ("Occupation", 1), ("Annual_Income", 1), ("Monthly_Inhand_Salary", 1)],
+        [("Monthly_Balance", 1), ("Amount_invested_monthly", 1), (None, 2)],
+    ]),
+    ("🏦 Cuentas y créditos", [
+        [("Num_Bank_Accounts", 1), ("Num_Credit_Card", 1), ("Num_of_Loan", 1),
+         ("Num_Credit_Inquiries", 1)],
+        [("Interest_Rate", 1), ("Credit_History_Age", 1), ("Credit_Mix", 1),
+         ("Payment_of_Min_Amount", 1)],
+    ]),
+    ("🧾 Comportamiento de pago", [
+        [("Delay_from_due_date", 1), ("Num_of_Delayed_Payment", 1), ("Changed_Credit_Limit", 1),
+         ("Credit_Utilization_Ratio", 1)],
+        [("Outstanding_Debt", 1), ("Total_EMI_per_month", 1), ("Payment_Behaviour", 2)],
+    ]),
 ]
 PRESTAMOS = [f"Last_Loan_{i}" for i in range(1, 10)]
 
@@ -76,17 +83,19 @@ def campo(col):
 
     Los números usan los límites lógicos de LIMITES_FORMULARIO (más amplios que el dataset).
     """
+    ayuda = utils.AYUDAS.get(col)                    # descripción completa (icono ⓘ)
     if col in utils.NUMERICAS:
         etiqueta, _, _, _, entero = utils.NUMERICAS[col]
         minimo, maximo = utils.LIMITES_FORMULARIO[col]
         if entero:
-            return st.number_input(etiqueta, min_value=minimo, max_value=maximo, step=1, key=col)
+            return st.number_input(etiqueta, min_value=minimo, max_value=maximo, step=1,
+                                   key=col, help=ayuda)
         return st.number_input(etiqueta,
                                min_value=None if minimo is None else float(minimo),
                                max_value=None if maximo is None else float(maximo),
-                               step=1.0, format="%.2f", key=col)
+                               step=1.0, format="%.2f", key=col, help=ayuda)
     etiqueta, opciones = utils.CATEGORICAS[col]
-    return st.selectbox(etiqueta, opciones, key=col)
+    return st.selectbox(etiqueta, opciones, key=col, help=ayuda)
 
 
 def tarjeta(modelo, clase, detalle):
@@ -161,6 +170,38 @@ def mostrar_resultado(fila, real=None):
         grafico_probabilidades(fila, "Red_")
 
 
+def grafico_matriz(matriz, clases):
+    """Matriz de confusión como mapa de calor: filas = clase real, columnas = clase predicha.
+
+    El color indica qué porcentaje de cada clase real cae en cada predicción (la diagonal son
+    los aciertos), y el número es la cantidad de registros.
+    """
+    filas = []
+    for i, real in enumerate(clases):
+        total = sum(matriz[i])
+        for j, pred in enumerate(clases):
+            filas.append({"Real": real, "Predicha": pred, "Registros": matriz[i][j],
+                          "Porcentaje": matriz[i][j] / total})
+    datos = pd.DataFrame(filas)
+    base = alt.Chart(datos).encode(
+        x=alt.X("Predicha:N", sort=clases, title="Clase predicha",
+                axis=alt.Axis(labelAngle=0, orient="top")),
+        y=alt.Y("Real:N", sort=clases, title="Clase real"),
+    )
+    celdas = base.mark_rect(stroke="white", strokeWidth=2).encode(
+        color=alt.Color("Porcentaje:Q", scale=alt.Scale(scheme="purples", domain=[0, 1]),
+                        legend=None),
+        tooltip=["Real", "Predicha", alt.Tooltip("Registros:Q", format=","),
+                 alt.Tooltip("Porcentaje:Q", format=".1%", title="% de la clase real")],
+    )
+    textos = base.mark_text(fontSize=15, fontWeight="bold").encode(
+        text=alt.Text("Registros:Q", format=","),
+        # texto blanco sobre celdas oscuras y oscuro sobre las claras
+        color=alt.condition(alt.datum.Porcentaje > 0.5, alt.value("white"), alt.value("#333")),
+    )
+    return (celdas + textos).properties(height=260)
+
+
 def tabla_metricas(metricas):
     """Tabla de métricas de prueba de ambos modelos, leída de metricas.json."""
     filas = {nombre: {"Accuracy": m["accuracy"], "Precision": m["precision"],
@@ -210,16 +251,19 @@ with tab_form:
                   help="Crea un cliente nuevo con valores al azar dentro de los rangos del "
                        "entrenamiento (no existe en el dataset, así que no tiene valor real).")
         with st.form("formulario"):
-            for titulo, columnas in SECCIONES:
-                st.subheader(titulo)
-                c1, c2 = st.columns(2)
-                for i, col in enumerate(columnas):
-                    with (c1 if i % 2 == 0 else c2):
-                        campo(col)
+            for titulo, filas in SECCIONES:
+                st.markdown(f"##### {titulo}")
+                for fila in filas:
+                    # una columna por campo, con su ancho relativo (None = espacio vacío)
+                    columnas = st.columns([ancho for _, ancho in fila], gap="small")
+                    for columna, (col, _) in zip(columnas, fila):
+                        if col:
+                            with columna:
+                                campo(col)
             with st.expander("📋 Historial de préstamos (1 = más reciente, 9 = más antiguo)"):
-                c1, c2, c3 = st.columns(3)
+                columnas = st.columns(3, gap="small")
                 for i, col in enumerate(PRESTAMOS):
-                    with (c1, c2, c3)[i % 3]:
+                    with columnas[i % 3]:
                         campo(col)
             # Un solo botón: predice con los dos modelos a la vez
             enviado = st.form_submit_button("🔮 Predecir con ambos modelos", type="primary",
@@ -246,7 +290,8 @@ with tab_form:
             st.info("Completa el formulario y pulsa **Predecir con ambos modelos** para ver el resultado.")
 
         st.markdown("**Métricas en el conjunto de prueba**")
-        st.dataframe(tabla_metricas(metricas).style.format("{:.3f}"), width="stretch")
+        # st.table (HTML simple) en vez de st.dataframe: siempre se dibuja, también en pestañas
+        st.table(tabla_metricas(metricas).style.format("{:.3f}"))
         st.caption("Precision, recall y F1 con promedio macro. Leídas de `metricas.json`.")
 
 # ---------------------------------------------------------------- pestaña 2: métricas
@@ -256,8 +301,7 @@ with tab_metricas:
         f"notebook ({metricas['n_test']:,} registros de prueba; 0 a 1, 1 = lo deseado)."
     )
     tabla = tabla_metricas(metricas)
-    st.dataframe(tabla.style.format("{:.3f}").highlight_max(axis=0, color="#2f9e4433"),
-                 width="stretch")
+    st.table(tabla.style.format("{:.3f}").highlight_max(axis=0, color="#2f9e4433"))
 
     # Gráfico de barras agrupadas: una barra por modelo en cada métrica
     largo = tabla.reset_index(names="Modelo").melt(id_vars="Modelo", var_name="Métrica",
@@ -269,7 +313,8 @@ with tab_metricas:
             x=alt.X("Métrica:N", title=None, sort=list(tabla.columns), axis=alt.Axis(labelAngle=0)),
             xOffset="Modelo:N",
             y=alt.Y("Valor:Q", scale=alt.Scale(domain=[0, 1])),
-            color=alt.Color("Modelo:N", scale=alt.Scale(range=["#f08cb4", "#1c3f94"]),
+            color=alt.Color("Modelo:N", scale=alt.Scale(domain=[utils.NOMBRE_RL, utils.NOMBRE_RED],
+                                                          range=["#8e6cc9", "#f08cb4"]),
                             legend=alt.Legend(orient="bottom", title=None)),
             tooltip=["Modelo", "Métrica", alt.Tooltip("Valor:Q", format=".3f")],
         )
@@ -278,15 +323,15 @@ with tab_metricas:
     st.altair_chart(grafico, width="stretch")
 
     st.subheader("Matrices de confusión")
-    st.caption("Filas = clase real, columnas = clase predicha.")
+    st.caption("Filas = clase real, columnas = clase predicha. El número es la cantidad de "
+               "registros y el color, qué porcentaje de cada clase real cae en esa predicción "
+               "(la diagonal son los aciertos).")
     columnas = st.columns(len(metricas["modelos"]))
     for col, (nombre, m) in zip(columnas, metricas["modelos"].items()):
         with col:
             st.markdown(f"**{nombre}**")
-            st.dataframe(pd.DataFrame(m["matriz_confusion"],
-                                      index=[f"Real {c}" for c in metricas["clases"]],
-                                      columns=[f"Pred. {c}" for c in metricas["clases"]]),
-                         width="stretch")
+            st.altair_chart(grafico_matriz(m["matriz_confusion"], metricas["clases"]),
+                            width="stretch")
 
 # ---------------------------------------------------------------- pestaña 3: CSV
 with tab_lote:

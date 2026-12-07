@@ -35,18 +35,18 @@ NUMERICAS = {
     "Age": ("Edad (años)", 14, 56, 33, True),
     "Annual_Income": ("Ingreso anual", 7000.0, 180000.0, 37000.0, False),
     "Monthly_Inhand_Salary": ("Salario mensual neto", 300.0, 15300.0, 3096.38, False),
-    "Num_Bank_Accounts": ("Nº de cuentas bancarias", 0, 11, 5, True),
-    "Num_Credit_Card": ("Nº de tarjetas de crédito", 0, 11, 5, True),
+    "Num_Bank_Accounts": ("Cuentas bancarias", 0, 11, 5, True),
+    "Num_Credit_Card": ("Tarjetas de crédito", 0, 11, 5, True),
     "Interest_Rate": ("Tasa de interés (%)", 1.0, 34.0, 13.0, False),
-    "Num_of_Loan": ("Nº de préstamos", 0, 9, 3, True),
-    "Delay_from_due_date": ("Días de retraso promedio", -5, 67, 18, True),
-    "Num_of_Delayed_Payment": ("Nº de pagos atrasados", 0, 28, 14, True),
-    "Changed_Credit_Limit": ("Cambio del límite de crédito (%)", -6.49, 36.97, 9.4, False),
-    "Num_Credit_Inquiries": ("Nº de consultas de crédito", 0, 17, 5, True),
+    "Num_of_Loan": ("Préstamos", 0, 9, 3, True),
+    "Delay_from_due_date": ("Días de retraso", -5, 67, 18, True),
+    "Num_of_Delayed_Payment": ("Pagos atrasados", 0, 28, 14, True),
+    "Changed_Credit_Limit": ("Cambio de límite (%)", -6.49, 36.97, 9.4, False),
+    "Num_Credit_Inquiries": ("Consultas de crédito", 0, 17, 5, True),
     "Outstanding_Debt": ("Deuda pendiente", 0.0, 5000.0, 1166.16, False),
-    "Credit_Utilization_Ratio": ("Uso del crédito (%)", 20.0, 50.1, 32.31, False),
-    "Credit_History_Age": ("Antigüedad del historial (meses)", 1, 404, 219, True),
-    "Total_EMI_per_month": ("Cuota mensual total (EMI)", -1.0, 360.0, 61.54, False),
+    "Credit_Utilization_Ratio": ("Uso de crédito (%)", 20.0, 50.1, 32.31, False),
+    "Credit_History_Age": ("Historial (meses)", 1, 404, 219, True),
+    "Total_EMI_per_month": ("Cuota mensual (EMI)", -1.0, 360.0, 61.54, False),
     "Amount_invested_monthly": ("Inversión mensual", 0.0, 1980.0, 129.36, False),
     "Monthly_Balance": ("Saldo mensual", 0.0, 1605.0, 337.27, False),
 }
@@ -88,7 +88,7 @@ CATEGORICAS = {
         "Scientist", "Teacher", "Writer",
     ]),
     "Credit_Mix": ("Mezcla de crédito", ["Standard", "Good", "Bad"]),
-    "Payment_of_Min_Amount": ("¿Paga solo el mínimo?", ["Yes", "No"]),
+    "Payment_of_Min_Amount": ("¿Paga mínimo?", ["Yes", "No"]),
     "Payment_Behaviour": ("Comportamiento de pago", [
         "Low_spent_Small_value_payments", "Low_spent_Medium_value_payments",
         "Low_spent_Large_value_payments", "High_spent_Small_value_payments",
@@ -98,6 +98,31 @@ CATEGORICAS = {
 # Last_Loan_1 es el préstamo más reciente y Last_Loan_9 el más antiguo.
 for _i in range(1, 10):
     CATEGORICAS[f"Last_Loan_{_i}"] = (f"Préstamo {_i}", TIPOS_PRESTAMO)
+
+# Descripción completa de cada variable (se muestra en el icono ⓘ de cada campo)
+AYUDAS = {
+    "Age": "Edad del cliente en años.",
+    "Occupation": "Profesión u ocupación del cliente.",
+    "Annual_Income": "Ingreso anual del cliente.",
+    "Monthly_Inhand_Salary": "Salario mensual neto (lo que recibe en mano).",
+    "Monthly_Balance": "Saldo mensual que le queda al cliente.",
+    "Amount_invested_monthly": "Monto que invierte cada mes.",
+    "Num_Bank_Accounts": "Número de cuentas bancarias.",
+    "Num_Credit_Card": "Número de tarjetas de crédito.",
+    "Num_of_Loan": "Número de préstamos (debe coincidir con el historial de préstamos).",
+    "Num_Credit_Inquiries": "Número de consultas de crédito realizadas.",
+    "Interest_Rate": "Tasa de interés de la tarjeta de crédito (%).",
+    "Credit_History_Age": "Antigüedad del historial crediticio, en meses.",
+    "Credit_Mix": "Mezcla de crédito: calidad de la combinación de créditos del cliente.",
+    "Delay_from_due_date": "Días de retraso promedio respecto a la fecha de pago (negativo = pagó antes).",
+    "Num_of_Delayed_Payment": "Número de pagos atrasados.",
+    "Changed_Credit_Limit": "Cambio porcentual del límite de la tarjeta de crédito.",
+    "Credit_Utilization_Ratio": "Porcentaje del crédito disponible que está usando.",
+    "Outstanding_Debt": "Deuda pendiente por pagar.",
+    "Total_EMI_per_month": "Cuota mensual total de sus préstamos (EMI).",
+    "Payment_of_Min_Amount": "¿El cliente paga solo el monto mínimo?",
+    "Payment_Behaviour": "Comportamiento de pago: nivel de gasto y tamaño de los pagos.",
+}
 
 
 @st.cache_resource
