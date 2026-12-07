@@ -6,3 +6,6 @@ streamlit==1.65.0
 altair==6.3.0
 tensorflow==2.22.0
 keras==3.16.0
+# Solo para ejecutar el notebook (gráficos y kernel de Jupyter / VS Code)
+matplotlib==3.11.2
+ipykernel==7.4.0

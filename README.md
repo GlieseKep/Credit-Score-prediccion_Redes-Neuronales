@@ -28,7 +28,7 @@ prueba de ambos modelos, leída de `metricas.json`.
 | `preprocesador_red.pkl` | Preprocesamiento de la red (`StandardScaler` + `OneHotEncoder`) |
 | `label_encoder.pkl` | Convierte la salida de la red (0, 1, 2) en el nombre de la clase |
 | `metricas.json` | Métricas de prueba de ambos modelos (accuracy, precision, recall, F1 y matriz de confusión) |
-| `requirements.txt` | Dependencias con versiones fijas (incluye `tensorflow`) |
+| `requirements.txt` | Dependencias con versiones fijas (incluye `tensorflow`, y `matplotlib` e `ipykernel` para el notebook) |
 | `ejemplo_registros.csv` | 20 clientes reales del dataset para probar la carga de CSV |
 | `nuevos_registros.csv` | 30 clientes **nuevos** (no están en el dataset) con su `Credit_Score`, para probar la carga de CSV con datos no vistos |
 | `Credit_score_cleaned_data.csv` | Dataset completo (opcional; se usa para el botón de cliente aleatorio) |
@@ -37,8 +37,10 @@ prueba de ambos modelos, leída de `metricas.json`.
 Los archivos de los modelos y `metricas.json` se generan al ejecutar el notebook
 `Proyecto_RDA3_MolinaSierra.ipynb` (en esta misma carpeta): lee `Credit_score_cleaned_data.csv`
 y guarda los modelos junto a `app.py`. Para regenerarlos, ejecuta todas las celdas en orden
-(tarda unos 10 minutos en CPU; necesita las mismas dependencias de `requirements.txt` más
-`matplotlib` y `jupyter`).
+(tarda unos 10 minutos en CPU). `requirements.txt` ya incluye lo necesario para el notebook
+(`matplotlib` e `ipykernel`): se puede abrir directamente en VS Code eligiendo el Python del
+entorno virtual como kernel. Para usar Jupyter en el navegador, instala además
+`pip install jupyter` y ejecuta `jupyter notebook`.
 
 ## Instalación y ejecución
 
