@@ -29,7 +29,8 @@ prueba de ambos modelos, leída de `metricas.json`.
 | `label_encoder.pkl` | Convierte la salida de la red (0, 1, 2) en el nombre de la clase |
 | `metricas.json` | Métricas de prueba de ambos modelos (accuracy, precision, recall, F1 y matriz de confusión) |
 | `requirements.txt` | Dependencias con versiones fijas (incluye `tensorflow`) |
-| `ejemplo_registros.csv` | 20 clientes de ejemplo para probar la carga de CSV |
+| `ejemplo_registros.csv` | 20 clientes reales del dataset para probar la carga de CSV |
+| `nuevos_registros.csv` | 30 clientes **nuevos** (no están en el dataset) con su `Credit_Score`, para probar la carga de CSV con datos no vistos |
 | `Credit_score_cleaned_data.csv` | Dataset completo (opcional; se usa para el botón de cliente aleatorio) |
 | `.streamlit/config.toml` | Color del tema |
 
@@ -94,15 +95,36 @@ segundos más porque se importa TensorFlow. Para detenerla, pulsa `Ctrl + C` en 
 4. Debajo está la tabla de métricas de prueba de ambos modelos.
 
 **Pestaña "Métricas de los modelos"**
-- Tabla, gráfico y matrices de confusión de ambos modelos en el conjunto de prueba,
-  leídos de `metricas.json` (no están escritos a mano).
+- Tabla de métricas (resaltando el mejor valor de cada columna) y gráfico de barras que
+  compara ambos modelos.
+- Matrices de confusión de ambos modelos como mapas de calor: filas = clase real,
+  columnas = clase predicha; el número es la cantidad de registros y el color, qué
+  porcentaje de cada clase real cae en esa predicción (la diagonal son los aciertos).
+- Todo se lee de `metricas.json` (no está escrito a mano).
 
 **Pestaña "Cargar registros (CSV)"**
-1. Sube un CSV con las mismas columnas del dataset (por ejemplo `ejemplo_registros.csv`)
-   o pulsa **Usar 20 registros de ejemplo del dataset**.
-2. Cada fila se predice con los dos modelos, con la probabilidad de cada uno. Se muestra cuántas predicciones coinciden y, si
-   el archivo trae la columna `Credit_Score`, los aciertos de cada modelo.
-3. Con **⬇️ Descargar resultados** obtienes las predicciones en CSV.
+1. Sube un CSV con las mismas columnas del dataset (por ejemplo `ejemplo_registros.csv` o
+   `nuevos_registros.csv`) o pulsa **Usar 20 registros de ejemplo del dataset**.
+2. Cada fila se predice con los dos modelos. Arriba se muestra cuántas predicciones
+   coinciden y, si el archivo trae la columna `Credit_Score`, los aciertos de cada modelo.
+3. El gráfico **Clientes por clase** compara cuántos clientes quedan en Good, Standard y
+   Poor según cada modelo (y según el valor real, si existe), para ver hacia qué clase se
+   inclina cada uno.
+4. Con el filtro **Mostrar** puedes ver todos los clientes, solo aquellos donde los modelos
+   no coinciden o solo los errores de cada modelo (estos dos últimos solo si hay
+   `Credit_Score`).
+5. La tabla muestra por cliente: el valor real, la clase predicha por cada modelo (con su
+   color: Good verde, Standard naranja, Poor rojo), si acertó (✅ / ❌), la probabilidad de la
+   clase predicha y si ambos modelos coinciden (✅ Sí / ⚠️ No). La probabilidad de cada
+   clase está en el desplegable **Ver la probabilidad de cada clase**.
+6. Con **⬇️ Descargar resultados** obtienes las predicciones en CSV, con todas las columnas
+   (incluidas las probabilidades de cada clase).
+
+**Sobre `nuevos_registros.csv`:** son clientes sintéticos creados a partir de pares de
+clientes reales parecidos de la misma clase (interpolación al estilo SMOTE: valores
+numéricos intermedios y categorías de uno de los dos). Ninguna fila existe en el dataset.
+Su `Credit_Score` es la clase de los clientes de los que salen, así que es una
+aproximación, no una clase observada.
 
 ## Variables de entrada
 
@@ -148,7 +170,7 @@ predicción tarda milisegundos.
 - El dataset tiene varios registros por cliente; las métricas pueden ser optimistas para
   clientes completamente nuevos.
 - Con valores fuera de los rangos del entrenamiento la predicción es menos fiable (la app
-  avisa cuando pasa en un CSV).
+  lo avisa, tanto en el formulario como en un CSV).
 - Es un proyecto académico: no debe usarse para decisiones de crédito reales.
 
 ## Problemas comunes

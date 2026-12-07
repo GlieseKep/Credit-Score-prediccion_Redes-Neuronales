@@ -35,9 +35,7 @@ SECCIONES = [
 PRESTAMOS = [f"Last_Loan_{i}" for i in range(1, 10)]
 
 # Columnas de probabilidad de la tabla del CSV: nombre interno -> título visible
-COLUMNAS_PROBABILIDAD = {
-    "Probabilidad_RL": "Probabilidad RL",
-    "Probabilidad_Red": "Probabilidad Red",
+COLUMNAS_PROBABILIDAD_CLASE = {
     **{f"RL_{c}": f"RL: P({c})" for c in utils.CLASES},
     **{f"Red_{c}": f"Red: P({c})" for c in utils.CLASES},
 }
@@ -208,6 +206,45 @@ def tabla_metricas(metricas):
                       "Recall": m["recall"], "F1": m["f1"]}
              for nombre, m in metricas["modelos"].items()}
     return pd.DataFrame(filas).T
+
+
+def grafico_conteo_clases(resumen, origenes):
+    """Barras agrupadas: cuántos clientes hay en cada clase según el valor real y cada modelo."""
+    colores = {"Real": "#adb5bd", utils.NOMBRE_RL: "#8e6cc9", utils.NOMBRE_RED: "#f08cb4"}
+    return (
+        alt.Chart(resumen)
+        .mark_bar()
+        .encode(
+            x=alt.X("Clase:N", sort=utils.CLASES, title=None, axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("Origen:N", sort=origenes),
+            y=alt.Y("Clientes:Q", title="Clientes", axis=alt.Axis(tickMinStep=1)),
+            color=alt.Color("Origen:N", sort=origenes,
+                            scale=alt.Scale(domain=origenes, range=[colores[o] for o in origenes]),
+                            legend=alt.Legend(orient="bottom", title=None)),
+            tooltip=["Origen", "Clase", "Clientes"],
+        )
+        .properties(height=220)
+    )
+
+
+def tabla_legible(tabla, hay_real):
+    """Tabla corta para leer resultados: clase con color, ✅/❌ y la probabilidad de cada modelo."""
+    vista = pd.DataFrame({"Cliente": tabla["Cliente"]})
+    if hay_real:
+        vista["Real"] = tabla["Real"]
+    for sufijo, nombre in (("RL", utils.NOMBRE_RL), ("Red", utils.NOMBRE_RED)):
+        vista[nombre] = tabla[f"Prediccion_{sufijo}"]
+        if hay_real:
+            vista[f"¿Acierta {sufijo}?"] = tabla[f"Acierto_{sufijo}"].map({True: "✅", False: "❌"})
+        vista[f"Prob. {sufijo}"] = tabla[f"Probabilidad_{sufijo}"]
+    vista["¿Coinciden?"] = tabla["Coinciden"].map({True: "✅ Sí", False: "⚠️ No"})
+
+    def color_clase(valor):
+        color = utils.COLORES.get(valor)
+        return f"background-color:{color}26;color:{color};font-weight:600" if color else ""
+
+    columnas_clase = [c for c in ("Real", utils.NOMBRE_RL, utils.NOMBRE_RED) if c in vista]
+    return vista.style.map(color_clase, subset=columnas_clase)
 
 
 # ---------------------------------------------------------------- página
@@ -383,18 +420,46 @@ with tab_lote:
                                              (c3, utils.NOMBRE_RED, "Acierto_Red")]:
                     col_m.metric(f"Aciertos · {nombre}", f"{tabla[clave].sum()} de {len(tabla)}",
                                  f"{tabla[clave].mean():.0%}", delta_color="off")
-            st.dataframe(
-                tabla, hide_index=True, width="stretch",
-                column_config={
-                    "Prediccion_RL": "Regresión Logística",
-                    "Prediccion_Red": "Red Neuronal",
-                    "Acierto_RL": "Acierto RL",
-                    "Acierto_Red": "Acierto Red",
-                    # barras de probabilidad: la de la clase predicha y la de cada clase, por modelo
-                    **{columna: st.column_config.ProgressColumn(
+            hay_real = "Real" in tabla
+
+            # Resumen: cuántos clientes quedan en cada clase según cada modelo (y según el valor real)
+            st.markdown("##### Clientes por clase")
+            conteos = {utils.NOMBRE_RL: tabla["Prediccion_RL"], utils.NOMBRE_RED: tabla["Prediccion_Red"]}
+            if hay_real:
+                conteos = {"Real": tabla["Real"], **conteos}
+            resumen = pd.concat(
+                [s.value_counts().reindex(utils.CLASES, fill_value=0).rename_axis("Clase")
+                 .reset_index(name="Clientes").assign(Origen=origen)
+                 for origen, s in conteos.items()])
+            st.altair_chart(grafico_conteo_clases(resumen, list(conteos)), width="stretch")
+
+            # Filtro para ir directo a los casos interesantes
+            opciones = ["Todos los clientes", "Solo donde los modelos no coinciden"]
+            if hay_real:
+                opciones += [f"Solo errores de la {utils.NOMBRE_RED}",
+                             f"Solo errores de la {utils.NOMBRE_RL}"]
+            filtro = st.radio("Mostrar", opciones, horizontal=True)
+            vista = tabla
+            if filtro == opciones[1]:
+                vista = tabla[~tabla["Coinciden"]]
+            elif hay_real and filtro == opciones[2]:
+                vista = tabla[~tabla["Acierto_Red"]]
+            elif hay_real and filtro == opciones[3]:
+                vista = tabla[~tabla["Acierto_RL"]]
+            st.caption(f"{len(vista)} de {len(tabla)} clientes")
+
+            st.dataframe(tabla_legible(vista, hay_real), hide_index=True, width="stretch",
+                         column_config={
+                             c: st.column_config.ProgressColumn(c, format="percent",
+                                                                min_value=0, max_value=1)
+                             for c in ("Prob. RL", "Prob. Red")})
+
+            with st.expander("Ver la probabilidad de cada clase"):
+                st.dataframe(
+                    vista[["Cliente", *COLUMNAS_PROBABILIDAD_CLASE]], hide_index=True, width="stretch",
+                    column_config={columna: st.column_config.ProgressColumn(
                         titulo, format="percent", min_value=0, max_value=1)
-                       for columna, titulo in COLUMNAS_PROBABILIDAD.items()},
-                },
-            )
+                        for columna, titulo in COLUMNAS_PROBABILIDAD_CLASE.items()})
+
             st.download_button("⬇️ Descargar resultados", tabla.to_csv(index=False),
                                "predicciones.csv", "text/csv")
