@@ -27,6 +27,14 @@ SECCIONES = [
 ]
 PRESTAMOS = [f"Last_Loan_{i}" for i in range(1, 10)]
 
+# Columnas de probabilidad de la tabla del CSV: nombre interno -> título visible
+COLUMNAS_PROBABILIDAD = {
+    "Probabilidad_RL": "Probabilidad RL",
+    "Probabilidad_Red": "Probabilidad Red",
+    **{f"RL_{c}": f"RL: P({c})" for c in utils.CLASES},
+    **{f"Red_{c}": f"Red: P({c})" for c in utils.CLASES},
+}
+
 # El panel de resultado se queda visible al bajar por el formulario
 st.markdown(
     """<style>
@@ -56,14 +64,27 @@ def rellenar_ejemplo():
     st.session_state["ejemplo"] = {"valores": valores, "real": fila["Credit_Score"]}
 
 
+def rellenar_aleatorio():
+    """Rellena el formulario con un cliente generado al azar (no existe en el dataset)."""
+    for col, valor in utils.generar_aleatorio().items():
+        st.session_state[col] = valor
+    st.session_state["ejemplo"] = None          # no hay valor real con el que comparar
+
+
 def campo(col):
-    """Dibuja el control adecuado para una variable y devuelve su valor."""
+    """Dibuja el control adecuado para una variable y devuelve su valor.
+
+    Los números usan los límites lógicos de LIMITES_FORMULARIO (más amplios que el dataset).
+    """
     if col in utils.NUMERICAS:
-        etiqueta, minimo, maximo, _, entero = utils.NUMERICAS[col]
+        etiqueta, _, _, _, entero = utils.NUMERICAS[col]
+        minimo, maximo = utils.LIMITES_FORMULARIO[col]
         if entero:
-            return st.number_input(etiqueta, int(minimo), int(maximo), step=1, key=col)
-        return st.number_input(etiqueta, float(minimo), float(maximo), step=1.0,
-                               format="%.2f", key=col)
+            return st.number_input(etiqueta, min_value=minimo, max_value=maximo, step=1, key=col)
+        return st.number_input(etiqueta,
+                               min_value=None if minimo is None else float(minimo),
+                               max_value=None if maximo is None else float(maximo),
+                               step=1.0, format="%.2f", key=col)
     etiqueta, opciones = utils.CATEGORICAS[col]
     return st.selectbox(etiqueta, opciones, key=col)
 
@@ -83,10 +104,13 @@ def tarjeta(modelo, clase, detalle):
     )
 
 
-def grafico_probabilidades(fila):
-    """Barras con la probabilidad que la red neuronal asigna a cada clase."""
+def grafico_probabilidades(fila, prefijo):
+    """Barras con la probabilidad que un modelo asigna a cada clase.
+
+    `prefijo` es "RL_" (Regresión Logística) o "Red_" (red neuronal).
+    """
     datos = pd.DataFrame({"Clase": utils.CLASES,
-                          "Probabilidad": [fila[c] for c in utils.CLASES]})
+                          "Probabilidad": [fila[prefijo + c] for c in utils.CLASES]})
     grafico = (
         alt.Chart(datos)
         .mark_bar(cornerRadiusEnd=4)
@@ -106,10 +130,11 @@ def grafico_probabilidades(fila):
 
 
 def mostrar_resultado(fila, real=None):
-    """Resultados lado a lado: clase de cada modelo, coincidencia y probabilidad de la red."""
+    """Resultados lado a lado: clase y probabilidad de cada modelo, y si coinciden."""
     c1, c2 = st.columns(2)
     with c1:
-        tarjeta(utils.NOMBRE_RL, fila["Prediccion_RL"], "Modelo tradicional (RDA1)")
+        tarjeta(utils.NOMBRE_RL, fila["Prediccion_RL"],
+                f"Probabilidad: <b>{fila['Probabilidad_RL']:.1%}</b>")
     with c2:
         tarjeta(utils.NOMBRE_RED, fila["Prediccion_Red"],
                 f"Probabilidad: <b>{fila['Probabilidad_Red']:.1%}</b>")
@@ -125,8 +150,15 @@ def mostrar_resultado(fila, real=None):
                    f"Regresión Logística {'✅' if fila['Prediccion_RL'] == real else '❌'} · "
                    f"Red Neuronal {'✅' if fila['Prediccion_Red'] == real else '❌'}")
 
-    st.markdown("**Probabilidades de la red neuronal** (`predict()`, softmax)")
-    grafico_probabilidades(fila)
+    # Probabilidades de cada clase, un gráfico por modelo (mismo orden que las tarjetas)
+    st.markdown("**Probabilidades por clase**")
+    g1, g2 = st.columns(2)
+    with g1:
+        st.caption(f"{utils.NOMBRE_RL} (`predict_proba()`)")
+        grafico_probabilidades(fila, "RL_")
+    with g2:
+        st.caption(f"{utils.NOMBRE_RED} (`predict()`, softmax)")
+        grafico_probabilidades(fila, "Red_")
 
 
 def tabla_metricas(metricas):
@@ -170,8 +202,13 @@ with tab_form:
     col_form, col_res = st.columns([3, 2], gap="large")
 
     with col_form:
-        st.button("🎲 Rellenar con un cliente aleatorio del dataset", on_click=rellenar_ejemplo,
-                  disabled=datos_ejemplo is None)
+        b1, b2 = st.columns(2)
+        b1.button("🎲 Cliente aleatorio del dataset", on_click=rellenar_ejemplo,
+                  disabled=datos_ejemplo is None, width="stretch",
+                  help="Copia un cliente real del dataset; al predecir se muestra su valor real.")
+        b2.button("🎰 Generar cliente aleatorio", on_click=rellenar_aleatorio, width="stretch",
+                  help="Crea un cliente nuevo con valores al azar dentro de los rangos del "
+                       "entrenamiento (no existe en el dataset, así que no tiene valor real).")
         with st.form("formulario"):
             for titulo, columnas in SECCIONES:
                 st.subheader(titulo)
@@ -194,10 +231,16 @@ with tab_form:
         # El valor real solo se muestra si el formulario sigue igual al ejemplo cargado
         ejemplo = st.session_state.get("ejemplo")
         st.session_state["real"] = ejemplo["real"] if ejemplo and ejemplo["valores"] == entradas else None
+        # Valores fuera del rango que vieron los modelos al entrenar
+        st.session_state["avisos"] = utils.fuera_de_rango(entradas)
 
     with col_res, st.container(key="panel_resultado"):
         st.subheader("Resultado")
         if "resultado" in st.session_state:
+            avisos = st.session_state.get("avisos")
+            if avisos:
+                st.warning("Algunos valores están fuera del rango con el que se entrenaron los "
+                           "modelos; la predicción puede ser menos fiable:\n\n- " + "\n- ".join(avisos))
             mostrar_resultado(st.session_state["resultado"], st.session_state.get("real"))
         else:
             st.info("Completa el formulario y pulsa **Predecir con ambos modelos** para ver el resultado.")
@@ -286,8 +329,11 @@ with tab_lote:
                       f"{tabla['Coinciden'].mean():.0%}", delta_color="off")
             if "Credit_Score" in datos:
                 tabla.insert(1, "Real", datos["Credit_Score"])
-                tabla.insert(3, "Acierto_RL", tabla["Real"] == tabla["Prediccion_RL"])
-                tabla.insert(5, "Acierto_Red", tabla["Real"] == tabla["Prediccion_Red"])
+                # cada columna de acierto va justo después de la predicción de su modelo
+                tabla.insert(tabla.columns.get_loc("Prediccion_RL") + 1, "Acierto_RL",
+                             tabla["Real"] == tabla["Prediccion_RL"])
+                tabla.insert(tabla.columns.get_loc("Prediccion_Red") + 1, "Acierto_Red",
+                             tabla["Real"] == tabla["Prediccion_Red"])
                 for col_m, nombre, clave in [(c2, utils.NOMBRE_RL, "Acierto_RL"),
                                              (c3, utils.NOMBRE_RED, "Acierto_Red")]:
                     col_m.metric(f"Aciertos · {nombre}", f"{tabla[clave].sum()} de {len(tabla)}",
@@ -299,10 +345,10 @@ with tab_lote:
                     "Prediccion_Red": "Red Neuronal",
                     "Acierto_RL": "Acierto RL",
                     "Acierto_Red": "Acierto Red",
-                    **{c: st.column_config.ProgressColumn(
-                        "Probabilidad Red" if c == "Probabilidad_Red" else f"Red: P({c})",
-                        format="percent", min_value=0, max_value=1)
-                       for c in ["Probabilidad_Red", *utils.CLASES]},
+                    # barras de probabilidad: la de la clase predicha y la de cada clase, por modelo
+                    **{columna: st.column_config.ProgressColumn(
+                        titulo, format="percent", min_value=0, max_value=1)
+                       for columna, titulo in COLUMNAS_PROBABILIDAD.items()},
                 },
             )
             st.download_button("⬇️ Descargar resultados", tabla.to_csv(index=False),

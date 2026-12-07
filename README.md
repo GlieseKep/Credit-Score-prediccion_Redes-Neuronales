@@ -7,7 +7,7 @@ Aplicación web local hecha con **Streamlit** que predice el *Credit Score* de u
 - **Red Neuronal** entrenada con Keras (Proyecto 3).
 
 Para un mismo registro muestra lado a lado la clase predicha por cada modelo, si ambos
-coinciden, la probabilidad que entrega la red neuronal y una tabla con las métricas de
+coinciden, la probabilidad que entrega cada modelo y una tabla con las métricas de
 prueba de ambos modelos, leída de `metricas.json`.
 
 ## Requisitos
@@ -75,11 +75,21 @@ segundos más porque se importa TensorFlow. Para detenerla, pulsa `Ctrl + C` en 
 ## Cómo usarla
 
 **Pestaña "Formulario"**
-1. Completa los datos del cliente o pulsa **🎲 Rellenar con un cliente aleatorio del dataset**.
+1. Completa los datos del cliente, o usa uno de los dos botones:
+   - **🎲 Cliente aleatorio del dataset**: copia un cliente real del dataset (al predecir se
+     muestra su valor real).
+   - **🎰 Generar cliente aleatorio**: crea un cliente nuevo con valores al azar dentro de los
+     rangos del entrenamiento. Respeta que el número de préstamos coincida con el historial y
+     que el salario mensual sea coherente con el ingreso anual. No tiene valor real.
+
+   Los campos tienen límites lógicos (edad de 0 a 120, porcentajes de 0 a 100, cantidades sin
+   máximo), no los del dataset. Si algún valor queda fuera del rango con el que se entrenaron
+   los modelos, la app lo avisa, porque la predicción es menos fiable.
 2. Pulsa **🔮 Predecir con ambos modelos**.
 3. A la derecha aparecen, lado a lado, la clase predicha por la Regresión Logística y por la
-   Red Neuronal (con su probabilidad), un aviso que indica si coinciden y un gráfico con las
-   tres probabilidades de la red. Si usaste un cliente aleatorio y no cambiaste nada, también
+   Red Neuronal, cada una con su probabilidad; un aviso que indica si coinciden, y un gráfico
+   de barras por modelo con la probabilidad de cada clase (`predict_proba()` en la Regresión
+   Logística y `predict()` en la red). Si usaste un cliente aleatorio y no cambiaste nada, también
    se muestra su valor real y si cada modelo acertó.
 4. Debajo está la tabla de métricas de prueba de ambos modelos.
 
@@ -90,7 +100,7 @@ segundos más porque se importa TensorFlow. Para detenerla, pulsa `Ctrl + C` en 
 **Pestaña "Cargar registros (CSV)"**
 1. Sube un CSV con las mismas columnas del dataset (por ejemplo `ejemplo_registros.csv`)
    o pulsa **Usar 20 registros de ejemplo del dataset**.
-2. Cada fila se predice con los dos modelos. Se muestra cuántas predicciones coinciden y, si
+2. Cada fila se predice con los dos modelos, con la probabilidad de cada uno. Se muestra cuántas predicciones coinciden y, si
    el archivo trae la columna `Credit_Score`, los aciertos de cada modelo.
 3. Con **⬇️ Descargar resultados** obtienes las predicciones en CSV.
 
@@ -109,13 +119,13 @@ Ambos modelos usan las mismas 30 variables:
 ## Arquitectura
 
 ```
-                         ┌─► credit_score_logistic_pipeline.pkl ──► clase (Regresión Logística)
-                         │     ├─ StandardScaler + OneHotEncoder
+                         ┌─► credit_score_logistic_pipeline.pkl ─► predict_proba() ─► clase (Regresión Logística)
+                         │     ├─ StandardScaler + OneHotEncoder      (3 probabilidades)
 Navegador ─► app.py ─► utils.predecir()
                          │     └─ LogisticRegression
                          └─► preprocesador_red.pkl ─► modelo_red.keras ─► argmax ─► label_encoder.pkl
                                (StandardScaler + one-hot)  (3 probabilidades)       clase (Red Neuronal)
-          ◄── ambas clases + ¿coinciden? + probabilidades de la red
+          ◄── ambas clases + ¿coinciden? + probabilidades de ambos modelos
 metricas.json ──► tabla de métricas
 ```
 

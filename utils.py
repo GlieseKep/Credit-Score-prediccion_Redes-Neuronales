@@ -51,6 +51,29 @@ NUMERICAS = {
     "Monthly_Balance": ("Saldo mensual", 0.0, 1605.0, 337.27, False),
 }
 
+# Límites del formulario (mínimo, máximo). Son límites lógicos, más amplios que el rango del
+# dataset: None = sin límite. Si un valor sale del rango de entrenamiento (NUMERICAS) la app
+# lo avisa, porque los modelos no vieron casos así y la predicción es menos fiable.
+LIMITES_FORMULARIO = {
+    "Age": (0, 120),
+    "Annual_Income": (0.0, None),
+    "Monthly_Inhand_Salary": (0.0, None),
+    "Num_Bank_Accounts": (0, None),
+    "Num_Credit_Card": (0, None),
+    "Interest_Rate": (0.0, 100.0),
+    "Num_of_Loan": (0, 9),                       # el historial solo tiene 9 casillas de préstamo
+    "Delay_from_due_date": (None, None),         # negativo = pagó antes del vencimiento
+    "Num_of_Delayed_Payment": (0, None),
+    "Changed_Credit_Limit": (None, None),        # puede subir o bajar
+    "Num_Credit_Inquiries": (0, None),
+    "Outstanding_Debt": (0.0, None),
+    "Credit_Utilization_Ratio": (0.0, 100.0),
+    "Credit_History_Age": (0, None),
+    "Total_EMI_per_month": (None, None),
+    "Amount_invested_monthly": (0.0, None),
+    "Monthly_Balance": (None, None),
+}
+
 TIPOS_PRESTAMO = [
     "No Loan", "Auto Loan", "Credit-Builder Loan", "Debt Consolidation Loan",
     "Home Equity Loan", "Mortgage Loan", "Not Specified", "Payday Loan",
@@ -124,6 +147,53 @@ def valores_por_defecto():
     return valores
 
 
+def generar_aleatorio(rng=None):
+    """Genera un cliente aleatorio (no sale del dataset).
+
+    Cada variable numérica se sortea dentro del rango visto en el entrenamiento y cada
+    categórica entre sus opciones. Se respetan dos reglas que siempre se cumplen en el dataset,
+    para no crear clientes imposibles:
+      - Last_Loan_1 ... Last_Loan_k tienen un préstamo y el resto "No Loan", con k = Num_of_Loan.
+      - El salario mensual neto es aproximadamente el ingreso anual / 12 (entre 85 % y 100 %).
+    """
+    rng = rng or np.random.default_rng()
+    valores = {}
+    for col, (_, minimo, maximo, _, entero) in NUMERICAS.items():
+        if entero:
+            valores[col] = int(rng.integers(minimo, maximo + 1))
+        else:
+            valores[col] = round(float(rng.uniform(minimo, maximo)), 2)
+
+    # Salario mensual coherente con el ingreso anual
+    valores["Monthly_Inhand_Salary"] = round(valores["Annual_Income"] / 12 * rng.uniform(0.85, 1.0), 2)
+
+    for col, (_, opciones) in CATEGORICAS.items():
+        if not col.startswith("Last_Loan_"):
+            valores[col] = str(rng.choice(opciones))
+
+    # Historial de préstamos coherente con el número de préstamos
+    tipos = [t for t in TIPOS_PRESTAMO if t != "No Loan"]
+    for i in range(1, 10):
+        valores[f"Last_Loan_{i}"] = str(rng.choice(tipos)) if i <= valores["Num_of_Loan"] else "No Loan"
+    return valores
+
+
+def formato_numero(valor):
+    """Número legible, sin notación científica: 100000000 -> '100,000,000'; 12.5 -> '12.5'."""
+    return f"{valor:,.2f}".rstrip("0").rstrip(".")
+
+
+def fuera_de_rango(entradas):
+    """Lista de avisos para los valores de un registro fuera del rango de entrenamiento."""
+    avisos = []
+    for col, (etiqueta, minimo, maximo, _, _) in NUMERICAS.items():
+        valor = entradas[col]
+        if valor < minimo or valor > maximo:
+            avisos.append(f"{etiqueta}: {formato_numero(valor)} (rango de entrenamiento: "
+                          f"{formato_numero(minimo)} a {formato_numero(maximo)})")
+    return avisos
+
+
 def validar(df):
     """Revisa un DataFrame de entrada.
 
@@ -160,10 +230,11 @@ def predecir(modelos, entradas):
     `entradas` es un dict (un registro) o un DataFrame. Cada modelo usa el mismo
     preprocesamiento de su entrenamiento, cargado desde los archivos exportados.
     Devuelve un DataFrame con:
-      - Prediccion_RL: clase de la Regresión Logística
+      - Prediccion_RL y Probabilidad_RL: clase de la Regresión Logística y su probabilidad
       - Prediccion_Red y Probabilidad_Red: clase de la red y su probabilidad
-      - Good / Standard / Poor: las 3 probabilidades de la red (softmax)
       - Coinciden: True si ambos modelos predicen la misma clase
+      - RL_Good / RL_Standard / RL_Poor: las 3 probabilidades de la Regresión Logística
+      - Red_Good / Red_Standard / Red_Poor: las 3 probabilidades de la red (softmax)
     """
     rl = modelos["rl"]
     df = pd.DataFrame([entradas]) if isinstance(entradas, dict) else entradas
@@ -172,19 +243,26 @@ def predecir(modelos, entradas):
         raise ValueError(f"Faltan columnas: {', '.join(faltantes)}")
     X = df[list(rl.feature_names_in_)]  # mismas 30 columnas y en el mismo orden del entrenamiento
 
-    # Regresión Logística: el Pipeline escala, codifica y predice
-    pred_rl = rl.predict(X)
+    # Regresión Logística: el Pipeline escala, codifica y predice (predict_proba da las 3 probabilidades)
+    probs_rl = pd.DataFrame(rl.predict_proba(X), columns=rl.classes_, index=df.index)
+    pred_rl = probs_rl.idxmax(axis=1)                         # clase con mayor probabilidad
 
     # Red neuronal: preprocesador -> predict() (3 probabilidades) -> argmax -> nombre de la clase
     X_red = modelos["preprocesador_red"].transform(X).astype("float32")
-    probs_red = modelos["red"].predict(X_red, verbose=0)
-    indices = np.argmax(probs_red, axis=1)                    # clase con mayor probabilidad
+    probs_red = pd.DataFrame(modelos["red"].predict(X_red, verbose=0),
+                             columns=modelos["label_encoder"].classes_, index=df.index)
+    indices = np.argmax(probs_red.to_numpy(), axis=1)         # clase con mayor probabilidad
     pred_red = modelos["label_encoder"].inverse_transform(indices)
-    probs = pd.DataFrame(probs_red, columns=modelos["label_encoder"].classes_, index=df.index)
 
-    resultado = probs[CLASES].copy()                          # Good, Standard, Poor
-    resultado.insert(0, "Prediccion_RL", pred_rl)
-    resultado.insert(1, "Prediccion_Red", pred_red)
-    resultado.insert(2, "Probabilidad_Red", probs_red.max(axis=1))
-    resultado.insert(3, "Coinciden", resultado["Prediccion_RL"] == resultado["Prediccion_Red"])
+    resultado = pd.DataFrame({
+        "Prediccion_RL": pred_rl,
+        "Probabilidad_RL": probs_rl.max(axis=1),
+        "Prediccion_Red": pred_red,
+        "Probabilidad_Red": probs_red.max(axis=1),
+    }, index=df.index)
+    resultado["Coinciden"] = resultado["Prediccion_RL"] == resultado["Prediccion_Red"]
+    for clase in CLASES:                                      # Good, Standard, Poor
+        resultado[f"RL_{clase}"] = probs_rl[clase]
+    for clase in CLASES:
+        resultado[f"Red_{clase}"] = probs_red[clase]
     return resultado
