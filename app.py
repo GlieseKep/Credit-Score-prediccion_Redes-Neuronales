@@ -1,4 +1,5 @@
-"""App web para predecir el Credit Score de un cliente.
+"""App web para predecir el Credit Score de un cliente con dos modelos:
+Regresión Logística (modelo tradicional del RDA1) y Red Neuronal (Keras, Proyecto 3).
 
 Ejecutar con:  streamlit run app.py
 """
@@ -67,21 +68,23 @@ def campo(col):
     return st.selectbox(etiqueta, opciones, key=col)
 
 
-def mostrar_resultado(fila):
-    """Muestra la clase predicha, la confianza y las probabilidades de cada clase."""
-    clase = fila["Prediccion"]
+def tarjeta(modelo, clase, detalle):
+    """Tarjeta con la clase predicha por un modelo."""
     color = utils.COLORES[clase]
     st.markdown(
-        f"""<div style="border-left:8px solid {color};padding:16px 20px;border-radius:8px;
-        background:{color}1a;margin-bottom:12px">
-        <div style="font-size:0.95rem;opacity:.8">Credit Score predicho</div>
-        <div style="font-size:2.2rem;font-weight:700;color:{color}">
-        {clase} · {utils.ETIQUETAS_CLASE[clase]}</div>
-        <div style="font-size:1.05rem">Confianza: <b>{fila['Confianza']:.1%}</b></div>
+        f"""<div style="border-left:8px solid {color};padding:12px 16px;border-radius:8px;
+        background:{color}1a;margin-bottom:12px;min-height:118px">
+        <div style="font-size:0.9rem;opacity:.8">{modelo}</div>
+        <div style="font-size:1.8rem;font-weight:700;color:{color};line-height:1.25">{clase}</div>
+        <div style="font-size:0.95rem">{utils.ETIQUETAS_CLASE[clase]}</div>
+        <div style="font-size:0.9rem;margin-top:4px">{detalle}</div>
         </div>""",
         unsafe_allow_html=True,
     )
 
+
+def grafico_probabilidades(fila):
+    """Barras con la probabilidad que la red neuronal asigna a cada clase."""
     datos = pd.DataFrame({"Clase": utils.CLASES,
                           "Probabilidad": [fila[c] for c in utils.CLASES]})
     grafico = (
@@ -95,36 +98,72 @@ def mostrar_resultado(fila):
                                             range=[utils.COLORES[c] for c in utils.CLASES])),
             tooltip=["Clase", alt.Tooltip("Probabilidad:Q", format=".1%")],
         )
-        .properties(height=160)
+        .properties(height=140)
     )
     etiquetas = grafico.mark_text(align="left", dx=4).encode(
         text=alt.Text("Probabilidad:Q", format=".1%"), color=alt.value("currentColor"))
     st.altair_chart(grafico + etiquetas, width="stretch")
 
 
+def mostrar_resultado(fila, real=None):
+    """Resultados lado a lado: clase de cada modelo, coincidencia y probabilidad de la red."""
+    c1, c2 = st.columns(2)
+    with c1:
+        tarjeta(utils.NOMBRE_RL, fila["Prediccion_RL"], "Modelo tradicional (RDA1)")
+    with c2:
+        tarjeta(utils.NOMBRE_RED, fila["Prediccion_Red"],
+                f"Probabilidad: <b>{fila['Probabilidad_Red']:.1%}</b>")
+
+    if fila["Coinciden"]:
+        st.success(f"✅ Ambos modelos coinciden: **{fila['Prediccion_RL']}**")
+    else:
+        st.warning(f"⚠️ Los modelos no coinciden: Regresión Logística → **{fila['Prediccion_RL']}**, "
+                   f"Red Neuronal → **{fila['Prediccion_Red']}**")
+
+    if real:
+        st.caption(f"Valor real de este cliente en el dataset: **{real}** · "
+                   f"Regresión Logística {'✅' if fila['Prediccion_RL'] == real else '❌'} · "
+                   f"Red Neuronal {'✅' if fila['Prediccion_Red'] == real else '❌'}")
+
+    st.markdown("**Probabilidades de la red neuronal** (`predict()`, softmax)")
+    grafico_probabilidades(fila)
+
+
+def tabla_metricas(metricas):
+    """Tabla de métricas de prueba de ambos modelos, leída de metricas.json."""
+    filas = {nombre: {"Accuracy": m["accuracy"], "Precision": m["precision"],
+                      "Recall": m["recall"], "F1": m["f1"]}
+             for nombre, m in metricas["modelos"].items()}
+    return pd.DataFrame(filas).T
+
+
 # ---------------------------------------------------------------- página
 st.title("💳 Predicción de Credit Score")
 st.write(
-    "Ingresa los datos financieros de un cliente y el modelo (regresión logística entrenada "
-    "con el dataset *Credit Score Classification* de Kaggle) estimará si su puntaje de "
-    "crédito es **Good**, **Standard** o **Poor**, junto con la probabilidad de cada clase."
+    "Ingresa los datos financieros de un cliente y **dos modelos** entrenados con el dataset "
+    "*Credit Score Classification* de Kaggle estimarán si su puntaje de crédito es **Good**, "
+    "**Standard** o **Poor**: una **Regresión Logística** (modelo tradicional) y una "
+    "**Red Neuronal** entrenada con Keras."
 )
 
 try:
-    modelo = utils.cargar_modelo()
-except FileNotFoundError:
-    st.error(f"No se encontró el modelo `{utils.RUTA_MODELO.name}`. Colócalo en la misma "
-             "carpeta que `app.py` y recarga la página.")
+    with st.spinner("Cargando modelos (TensorFlow tarda unos segundos la primera vez)…"):
+        modelos = utils.cargar_modelos()
+        metricas = utils.cargar_metricas()
+except FileNotFoundError as e:
+    st.error(f"Faltan archivos del modelo: `{e}`. Colócalos en la misma carpeta que `app.py` "
+             "(se generan al ejecutar el notebook del Proyecto 3) y recarga la página.")
     st.stop()
 except Exception as e:
-    st.error(f"No se pudo cargar el modelo: {e}\n\nVerifica que las librerías instaladas "
-             "coincidan con `requirements.txt` (en especial `scikit-learn==1.9.1`).")
+    st.error(f"No se pudieron cargar los modelos: {e}\n\nVerifica que las librerías instaladas "
+             "coincidan con `requirements.txt` (en especial `scikit-learn`, `tensorflow` y `keras`).")
     st.stop()
 
 datos_ejemplo = utils.cargar_datos()
 inicializar_estado()
 
-tab_form, tab_lote = st.tabs(["📝 Formulario", "📂 Cargar registros (CSV)"])
+tab_form, tab_metricas, tab_lote = st.tabs(
+    ["📝 Formulario", "📊 Métricas de los modelos", "📂 Cargar registros (CSV)"])
 
 # ---------------------------------------------------------------- pestaña 1: formulario
 with tab_form:
@@ -145,11 +184,13 @@ with tab_form:
                 for i, col in enumerate(PRESTAMOS):
                     with (c1, c2, c3)[i % 3]:
                         campo(col)
-            enviado = st.form_submit_button("🔮 Predecir", type="primary", width="stretch")
+            # Un solo botón: predice con los dos modelos a la vez
+            enviado = st.form_submit_button("🔮 Predecir con ambos modelos", type="primary",
+                                            width="stretch")
 
     if enviado:
         entradas = {col: st.session_state[col] for col in utils.valores_por_defecto()}
-        st.session_state["resultado"] = utils.predecir(modelo, entradas).iloc[0]
+        st.session_state["resultado"] = utils.predecir(modelos, entradas).iloc[0]
         # El valor real solo se muestra si el formulario sigue igual al ejemplo cargado
         ejemplo = st.session_state.get("ejemplo")
         st.session_state["real"] = ejemplo["real"] if ejemplo and ejemplo["valores"] == entradas else None
@@ -157,20 +198,59 @@ with tab_form:
     with col_res, st.container(key="panel_resultado"):
         st.subheader("Resultado")
         if "resultado" in st.session_state:
-            mostrar_resultado(st.session_state["resultado"])
-            real = st.session_state.get("real")
-            if real:
-                acierto = real == st.session_state["resultado"]["Prediccion"]
-                st.caption(f"Valor real de este cliente en el dataset: **{real}** "
-                           f"{'✅ acierto' if acierto else '❌ no coincide'}")
+            mostrar_resultado(st.session_state["resultado"], st.session_state.get("real"))
         else:
-            st.info("Completa el formulario y pulsa **Predecir** para ver el resultado.")
+            st.info("Completa el formulario y pulsa **Predecir con ambos modelos** para ver el resultado.")
 
-# ---------------------------------------------------------------- pestaña 2: CSV
+        st.markdown("**Métricas en el conjunto de prueba**")
+        st.dataframe(tabla_metricas(metricas).style.format("{:.3f}"), width="stretch")
+        st.caption("Precision, recall y F1 con promedio macro. Leídas de `metricas.json`.")
+
+# ---------------------------------------------------------------- pestaña 2: métricas
+with tab_metricas:
+    st.write(
+        f"{metricas['descripcion']} Valores leídos de `metricas.json`, exportado desde el "
+        f"notebook ({metricas['n_test']:,} registros de prueba; 0 a 1, 1 = lo deseado)."
+    )
+    tabla = tabla_metricas(metricas)
+    st.dataframe(tabla.style.format("{:.3f}").highlight_max(axis=0, color="#2f9e4433"),
+                 width="stretch")
+
+    # Gráfico de barras agrupadas: una barra por modelo en cada métrica
+    largo = tabla.reset_index(names="Modelo").melt(id_vars="Modelo", var_name="Métrica",
+                                                   value_name="Valor")
+    grafico = (
+        alt.Chart(largo)
+        .mark_bar()
+        .encode(
+            x=alt.X("Métrica:N", title=None, sort=list(tabla.columns), axis=alt.Axis(labelAngle=0)),
+            xOffset="Modelo:N",
+            y=alt.Y("Valor:Q", scale=alt.Scale(domain=[0, 1])),
+            color=alt.Color("Modelo:N", scale=alt.Scale(range=["#f08cb4", "#1c3f94"]),
+                            legend=alt.Legend(orient="bottom", title=None)),
+            tooltip=["Modelo", "Métrica", alt.Tooltip("Valor:Q", format=".3f")],
+        )
+        .properties(height=320)
+    )
+    st.altair_chart(grafico, width="stretch")
+
+    st.subheader("Matrices de confusión")
+    st.caption("Filas = clase real, columnas = clase predicha.")
+    columnas = st.columns(len(metricas["modelos"]))
+    for col, (nombre, m) in zip(columnas, metricas["modelos"].items()):
+        with col:
+            st.markdown(f"**{nombre}**")
+            st.dataframe(pd.DataFrame(m["matriz_confusion"],
+                                      index=[f"Real {c}" for c in metricas["clases"]],
+                                      columns=[f"Pred. {c}" for c in metricas["clases"]]),
+                         width="stretch")
+
+# ---------------------------------------------------------------- pestaña 3: CSV
 with tab_lote:
     st.write(
         "Sube un archivo CSV con las mismas columnas del dataset (una fila por cliente). "
-        "Si el archivo incluye la columna `Credit_Score`, se compara con la predicción."
+        "Cada fila se predice con los dos modelos. Si el archivo incluye la columna "
+        "`Credit_Score`, se compara con las predicciones."
     )
     archivo = st.file_uploader("Archivo CSV", type="csv")
     usar_ejemplo = st.button("Usar 20 registros de ejemplo del dataset",
@@ -197,19 +277,33 @@ with tab_lote:
                 st.warning("Se puede predecir, pero revisa estos valores:\n\n- " + "\n- ".join(avisos))
             for col in utils.NUMERICAS:
                 datos[col] = pd.to_numeric(datos[col])
-            res = utils.predecir(modelo, datos)
+            res = utils.predecir(modelos, datos)
             tabla = pd.concat([datos.get("Customer_ID", pd.Series(index=datos.index, dtype=str))
                                .rename("Cliente"), res], axis=1)
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Predicciones que coinciden",
+                      f"{tabla['Coinciden'].sum()} de {len(tabla)}",
+                      f"{tabla['Coinciden'].mean():.0%}", delta_color="off")
             if "Credit_Score" in datos:
-                tabla.insert(2, "Real", datos["Credit_Score"])
-                tabla.insert(3, "Acierto", tabla["Real"] == tabla["Prediccion"])
-                st.metric("Aciertos", f"{tabla['Acierto'].sum()} de {len(tabla)}",
-                          f"{tabla['Acierto'].mean():.0%}", delta_color="off")
+                tabla.insert(1, "Real", datos["Credit_Score"])
+                tabla.insert(3, "Acierto_RL", tabla["Real"] == tabla["Prediccion_RL"])
+                tabla.insert(5, "Acierto_Red", tabla["Real"] == tabla["Prediccion_Red"])
+                for col_m, nombre, clave in [(c2, utils.NOMBRE_RL, "Acierto_RL"),
+                                             (c3, utils.NOMBRE_RED, "Acierto_Red")]:
+                    col_m.metric(f"Aciertos · {nombre}", f"{tabla[clave].sum()} de {len(tabla)}",
+                                 f"{tabla[clave].mean():.0%}", delta_color="off")
             st.dataframe(
                 tabla, hide_index=True, width="stretch",
-                column_config={c: st.column_config.ProgressColumn(c, format="percent",
-                                                                  min_value=0, max_value=1)
-                               for c in ["Confianza", *utils.CLASES]},
+                column_config={
+                    "Prediccion_RL": "Regresión Logística",
+                    "Prediccion_Red": "Red Neuronal",
+                    "Acierto_RL": "Acierto RL",
+                    "Acierto_Red": "Acierto Red",
+                    **{c: st.column_config.ProgressColumn(
+                        "Probabilidad Red" if c == "Probabilidad_Red" else f"Red: P({c})",
+                        format="percent", min_value=0, max_value=1)
+                       for c in ["Probabilidad_Red", *utils.CLASES]},
+                },
             )
             st.download_button("⬇️ Descargar resultados", tabla.to_csv(index=False),
                                "predicciones.csv", "text/csv")

@@ -1,13 +1,28 @@
-"""Carga del modelo, definición de las variables del formulario y predicción."""
+"""Carga de los modelos, definición de las variables del formulario y predicción."""
 
+import json
+import os
 from pathlib import Path
 
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")  # oculta mensajes informativos de TensorFlow
+
 import joblib
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 CARPETA = Path(__file__).resolve().parent
-RUTA_MODELO = CARPETA / "credit_score_logistic_pipeline.pkl"
+# Archivos exportados desde el notebook del Proyecto 3
+RUTA_MODELO = CARPETA / "credit_score_logistic_pipeline.pkl"   # Regresión Logística (Pipeline)
+RUTA_RED = CARPETA / "modelo_red.keras"                        # red neuronal de Keras
+RUTA_PREPROCESADOR_RED = CARPETA / "preprocesador_red.pkl"     # escalado + one-hot de la red
+RUTA_LABEL_ENCODER = CARPETA / "label_encoder.pkl"             # 0, 1, 2 -> nombre de la clase
+RUTA_METRICAS = CARPETA / "metricas.json"                      # métricas de prueba de ambos modelos
+ARCHIVOS_MODELOS = [RUTA_MODELO, RUTA_RED, RUTA_PREPROCESADOR_RED, RUTA_LABEL_ENCODER, RUTA_METRICAS]
+
+NOMBRE_RL = "Regresión Logística"
+NOMBRE_RED = "Red Neuronal"
+
 RUTA_DATOS = CARPETA / "Credit_score_cleaned_data.csv"
 RUTA_EJEMPLOS = CARPETA / "ejemplo_registros.csv"  # respaldo si no está el dataset completo
 
@@ -63,9 +78,31 @@ for _i in range(1, 10):
 
 
 @st.cache_resource
-def cargar_modelo():
-    """Carga el pipeline entrenado una sola vez por sesión del servidor."""
-    return joblib.load(RUTA_MODELO)
+def cargar_modelos():
+    """Carga los dos modelos y sus preprocesamientos una sola vez por sesión del servidor.
+
+    - Regresión Logística: el Pipeline ya incluye su preprocesamiento.
+    - Red neuronal: modelo de Keras + ColumnTransformer + LabelEncoder (por separado).
+    """
+    faltantes = [ruta.name for ruta in ARCHIVOS_MODELOS if not ruta.exists()]
+    if faltantes:
+        raise FileNotFoundError(", ".join(faltantes))
+
+    import keras  # se importa aquí porque TensorFlow tarda unos segundos en cargar
+
+    return {
+        "rl": joblib.load(RUTA_MODELO),
+        "red": keras.models.load_model(RUTA_RED),
+        "preprocesador_red": joblib.load(RUTA_PREPROCESADOR_RED),
+        "label_encoder": joblib.load(RUTA_LABEL_ENCODER),
+    }
+
+
+@st.cache_data
+def cargar_metricas():
+    """Lee las métricas de prueba exportadas por el notebook (no se escriben a mano)."""
+    with open(RUTA_METRICAS, encoding="utf-8") as f:
+        return json.load(f)
 
 
 @st.cache_data
@@ -117,20 +154,37 @@ def validar(df):
     return errores, avisos
 
 
-def predecir(modelo, entradas):
-    """Predice para uno o varios registros.
+def predecir(modelos, entradas):
+    """Predice uno o varios registros con los DOS modelos a la vez.
 
-    `entradas` es un dict (un registro) o un DataFrame. Devuelve un DataFrame con la
-    clase predicha y la probabilidad de cada clase.
+    `entradas` es un dict (un registro) o un DataFrame. Cada modelo usa el mismo
+    preprocesamiento de su entrenamiento, cargado desde los archivos exportados.
+    Devuelve un DataFrame con:
+      - Prediccion_RL: clase de la Regresión Logística
+      - Prediccion_Red y Probabilidad_Red: clase de la red y su probabilidad
+      - Good / Standard / Poor: las 3 probabilidades de la red (softmax)
+      - Coinciden: True si ambos modelos predicen la misma clase
     """
+    rl = modelos["rl"]
     df = pd.DataFrame([entradas]) if isinstance(entradas, dict) else entradas
-    faltantes = [c for c in modelo.feature_names_in_ if c not in df.columns]
+    faltantes = [c for c in rl.feature_names_in_ if c not in df.columns]
     if faltantes:
         raise ValueError(f"Faltan columnas: {', '.join(faltantes)}")
-    X = df[list(modelo.feature_names_in_)]
+    X = df[list(rl.feature_names_in_)]  # mismas 30 columnas y en el mismo orden del entrenamiento
 
-    probs = pd.DataFrame(modelo.predict_proba(X), columns=modelo.classes_, index=df.index)
-    resultado = probs[CLASES].copy()
-    resultado.insert(0, "Prediccion", modelo.predict(X))
-    resultado.insert(1, "Confianza", probs.max(axis=1))
+    # Regresión Logística: el Pipeline escala, codifica y predice
+    pred_rl = rl.predict(X)
+
+    # Red neuronal: preprocesador -> predict() (3 probabilidades) -> argmax -> nombre de la clase
+    X_red = modelos["preprocesador_red"].transform(X).astype("float32")
+    probs_red = modelos["red"].predict(X_red, verbose=0)
+    indices = np.argmax(probs_red, axis=1)                    # clase con mayor probabilidad
+    pred_red = modelos["label_encoder"].inverse_transform(indices)
+    probs = pd.DataFrame(probs_red, columns=modelos["label_encoder"].classes_, index=df.index)
+
+    resultado = probs[CLASES].copy()                          # Good, Standard, Poor
+    resultado.insert(0, "Prediccion_RL", pred_rl)
+    resultado.insert(1, "Prediccion_Red", pred_red)
+    resultado.insert(2, "Probabilidad_Red", probs_red.max(axis=1))
+    resultado.insert(3, "Coinciden", resultado["Prediccion_RL"] == resultado["Prediccion_Red"])
     return resultado

@@ -1,29 +1,47 @@
-# App web: Predicción de Credit Score
+# App web: Predicción de Credit Score con dos modelos
 
-Aplicación web local hecha con **Streamlit** que usa el modelo final del proyecto
-(`credit_score_logistic_pipeline.pkl`) para predecir el *Credit Score* de un cliente
-(**Good**, **Standard** o **Poor**). Muestra la clase predicha y la probabilidad de cada clase.
+Aplicación web local hecha con **Streamlit** que predice el *Credit Score* de un cliente
+(**Good**, **Standard** o **Poor**) con **dos modelos a la vez**:
+
+- **Regresión Logística** (modelo tradicional elegido en el Proyecto 1, RDA1).
+- **Red Neuronal** entrenada con Keras (Proyecto 3).
+
+Para un mismo registro muestra lado a lado la clase predicha por cada modelo, si ambos
+coinciden, la probabilidad que entrega la red neuronal y una tabla con las métricas de
+prueba de ambos modelos, leída de `metricas.json`.
 
 ## Requisitos
 
-- **Python 3.11** (probado con 3.11.9 en Windows 11).
-- Conexión a internet solo para instalar las dependencias la primera vez.
+- **Python 3.14** (probado con 3.14.7 en Windows).
+- Conexión a internet solo para instalar las dependencias la primera vez (TensorFlow pesa
+  varios cientos de MB).
 
 ## Archivos
 
 | Archivo | Para qué sirve |
 |---|---|
-| `app.py` | Interfaz web (formulario, carga de CSV y resultados) |
-| `utils.py` | Carga del modelo, variables del formulario, validación y predicción |
-| `credit_score_logistic_pipeline.pkl` | Modelo entrenado (pipeline de scikit-learn 1.9.1) |
-| `requirements.txt` | Dependencias con versiones fijas |
+| `Proyecto_RDA3_MolinaSierra.ipynb` | Notebook del Proyecto 3: red neuronal en Keras, comparación con la Regresión Logística y exportación de los modelos |
+| `app.py` | Interfaz web (formulario, métricas, carga de CSV y resultados) |
+| `utils.py` | Carga de los modelos, variables del formulario, validación y predicción con ambos modelos |
+| `credit_score_logistic_pipeline.pkl` | Regresión Logística: Pipeline de scikit-learn (preprocesamiento + modelo) |
+| `modelo_red.keras` | Red neuronal de Keras (128 → 64 → 3, ReLU, Dropout 0.3, softmax) |
+| `preprocesador_red.pkl` | Preprocesamiento de la red (`StandardScaler` + `OneHotEncoder`) |
+| `label_encoder.pkl` | Convierte la salida de la red (0, 1, 2) en el nombre de la clase |
+| `metricas.json` | Métricas de prueba de ambos modelos (accuracy, precision, recall, F1 y matriz de confusión) |
+| `requirements.txt` | Dependencias con versiones fijas (incluye `tensorflow`) |
 | `ejemplo_registros.csv` | 20 clientes de ejemplo para probar la carga de CSV |
 | `Credit_score_cleaned_data.csv` | Dataset completo (opcional; se usa para el botón de cliente aleatorio) |
 | `.streamlit/config.toml` | Color del tema |
 
+Los archivos de los modelos y `metricas.json` se generan al ejecutar el notebook
+`Proyecto_RDA3_MolinaSierra.ipynb` (en esta misma carpeta): lee `Credit_score_cleaned_data.csv`
+y guarda los modelos junto a `app.py`. Para regenerarlos, ejecuta todas las celdas en orden
+(tarda unos 10 minutos en CPU; necesita las mismas dependencias de `requirements.txt` más
+`matplotlib` y `jupyter`).
+
 ## Instalación y ejecución
 
-Abre una terminal **dentro de la carpeta del proyecto** y ejecuta:
+Abre una terminal **dentro de la carpeta de la app** y ejecuta:
 
 ### Windows (PowerShell)
 
@@ -31,12 +49,12 @@ Abre una terminal **dentro de la carpeta del proyecto** y ejecuta:
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
 Si PowerShell bloquea la activación del entorno, ejecuta antes
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, o usa directamente
-`.venv\Scripts\streamlit run app.py`.
+`.venv\Scripts\python -m streamlit run app.py`.
 
 ### macOS / Linux
 
@@ -44,34 +62,41 @@ Si PowerShell bloquea la activación del entorno, ejecuta antes
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
-La app se abre en el navegador en **http://localhost:8501**. Para detenerla, pulsa
-`Ctrl + C` en la terminal.
+La app se abre en el navegador en **http://localhost:8501**. La primera carga tarda unos
+segundos más porque se importa TensorFlow. Para detenerla, pulsa `Ctrl + C` en la terminal.
 
-> Importante: hay que instalar **scikit-learn 1.9.1**, que es la versión con la que se
-> entrenó el modelo. `requirements.txt` ya la fija.
+> Se recomienda `python -m streamlit` en lugar de `streamlit`: así se usa siempre el Python
+> del entorno virtual activo (si el entorno se copió o movió de carpeta, el ejecutable
+> `streamlit.exe` puede seguir apuntando al entorno anterior).
 
 ## Cómo usarla
 
 **Pestaña "Formulario"**
 1. Completa los datos del cliente o pulsa **🎲 Rellenar con un cliente aleatorio del dataset**.
-2. Pulsa **🔮 Predecir**.
-3. A la derecha aparece la clase predicha, la confianza y un gráfico con la probabilidad
-   de cada clase. Si usaste un cliente aleatorio y no cambiaste nada, también se muestra
-   su valor real en el dataset.
+2. Pulsa **🔮 Predecir con ambos modelos**.
+3. A la derecha aparecen, lado a lado, la clase predicha por la Regresión Logística y por la
+   Red Neuronal (con su probabilidad), un aviso que indica si coinciden y un gráfico con las
+   tres probabilidades de la red. Si usaste un cliente aleatorio y no cambiaste nada, también
+   se muestra su valor real y si cada modelo acertó.
+4. Debajo está la tabla de métricas de prueba de ambos modelos.
+
+**Pestaña "Métricas de los modelos"**
+- Tabla, gráfico y matrices de confusión de ambos modelos en el conjunto de prueba,
+  leídos de `metricas.json` (no están escritos a mano).
 
 **Pestaña "Cargar registros (CSV)"**
 1. Sube un CSV con las mismas columnas del dataset (por ejemplo `ejemplo_registros.csv`)
    o pulsa **Usar 20 registros de ejemplo del dataset**.
-2. Se predice cada fila. Si el archivo trae la columna `Credit_Score`, se muestra el valor
-   real y el número de aciertos.
+2. Cada fila se predice con los dos modelos. Se muestra cuántas predicciones coinciden y, si
+   el archivo trae la columna `Credit_Score`, los aciertos de cada modelo.
 3. Con **⬇️ Descargar resultados** obtienes las predicciones en CSV.
 
 ## Variables de entrada
 
-El modelo usa 30 variables:
+Ambos modelos usan las mismas 30 variables:
 
 - **17 numéricas:** Age, Annual_Income, Monthly_Inhand_Salary, Num_Bank_Accounts,
   Num_Credit_Card, Interest_Rate, Num_of_Loan, Delay_from_due_date,
@@ -84,20 +109,34 @@ El modelo usa 30 variables:
 ## Arquitectura
 
 ```
-Navegador ──► app.py (Streamlit) ──► utils.predecir() ──► pipeline .pkl
-                                                          ├─ StandardScaler (numéricas)
-                                                          ├─ OneHotEncoder (categóricas)
-                                                          └─ LogisticRegression
-           ◄── clase + probabilidades ◄───────────────────┘
+                         ┌─► credit_score_logistic_pipeline.pkl ──► clase (Regresión Logística)
+                         │     ├─ StandardScaler + OneHotEncoder
+Navegador ─► app.py ─► utils.predecir()
+                         │     └─ LogisticRegression
+                         └─► preprocesador_red.pkl ─► modelo_red.keras ─► argmax ─► label_encoder.pkl
+                               (StandardScaler + one-hot)  (3 probabilidades)       clase (Red Neuronal)
+          ◄── ambas clases + ¿coinciden? + probabilidades de la red
+metricas.json ──► tabla de métricas
 ```
 
-El modelo se carga una sola vez al iniciar (`st.cache_resource`) y cada predicción tarda
-milisegundos.
+Cada modelo usa el mismo preprocesamiento de su entrenamiento, cargado desde los archivos
+exportados. Los modelos se cargan una sola vez al iniciar (`st.cache_resource`) y cada
+predicción tarda milisegundos.
+
+## Resultados en el conjunto de prueba
+
+| Modelo | Accuracy | Precision (macro) | Recall (macro) | F1 (macro) |
+|---|---|---|---|---|
+| Regresión Logística | 0.672 | 0.657 | 0.712 | 0.664 |
+| Red Neuronal | 0.781 | 0.762 | 0.777 | 0.769 |
+
+(La app no usa esta tabla: lee los valores de `metricas.json`.)
 
 ## Limitaciones
 
-- Es un modelo lineal y no capta relaciones complejas entre variables.
-- Se entrenó con un dataset público de Kaggle; puede no representar a otra población.
+- Ambos modelos se entrenaron con un dataset público de Kaggle; pueden no representar a otra población.
+- El dataset tiene varios registros por cliente; las métricas pueden ser optimistas para
+  clientes completamente nuevos.
 - Con valores fuera de los rangos del entrenamiento la predicción es menos fiable (la app
   avisa cuando pasa en un CSV).
 - Es un proyecto académico: no debe usarse para decisiones de crédito reales.
@@ -106,7 +145,8 @@ milisegundos.
 
 | Mensaje | Solución |
 |---|---|
-| `No se encontró el modelo ...` | Coloca `credit_score_logistic_pipeline.pkl` junto a `app.py` |
-| `No se pudo cargar el modelo ...` | Reinstala las dependencias con `pip install -r requirements.txt` |
-| `streamlit: command not found` | Activa el entorno virtual o usa `.venv\Scripts\streamlit` |
+| `Faltan archivos del modelo: ...` | Coloca los archivos indicados junto a `app.py` (se generan con el notebook) |
+| `No se pudieron cargar los modelos: No module named 'keras'` | Instala las dependencias (`pip install -r requirements.txt`) y ejecuta con `python -m streamlit run app.py` |
+| `No se pudieron cargar los modelos ...` (otro error) | Reinstala las dependencias con las versiones de `requirements.txt` |
+| `streamlit: command not found` | Activa el entorno virtual o usa `python -m streamlit run app.py` |
 | El botón de cliente aleatorio usa pocos datos | Falta `Credit_score_cleaned_data.csv`; se usan los 20 de `ejemplo_registros.csv` |

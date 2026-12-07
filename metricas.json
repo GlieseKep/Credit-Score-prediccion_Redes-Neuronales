@@ -1,0 +1,57 @@
+{
+  "descripcion": "Métricas en el conjunto de prueba (20 %, random_state=42). Precision, recall y F1 con average=\"macro\".",
+  "clases": [
+    "Poor",
+    "Standard",
+    "Good"
+  ],
+  "n_test": 20000,
+  "modelos": {
+    "Regresión Logística": {
+      "accuracy": 0.6721,
+      "precision": 0.6571,
+      "recall": 0.7119,
+      "f1": 0.6643,
+      "matriz_confusion": [
+        [
+          4020,
+          880,
+          899
+        ],
+        [
+          2075,
+          6434,
+          2126
+        ],
+        [
+          76,
+          503,
+          2987
+        ]
+      ]
+    },
+    "Red Neuronal": {
+      "accuracy": 0.7806,
+      "precision": 0.7625,
+      "recall": 0.777,
+      "f1": 0.7691,
+      "matriz_confusion": [
+        [
+          4777,
+          924,
+          98
+        ],
+        [
+          1396,
+          8214,
+          1025
+        ],
+        [
+          26,
+          919,
+          2621
+        ]
+      ]
+    }
+  }
+}
